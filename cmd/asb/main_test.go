@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -201,5 +203,35 @@ func TestBridgeCmdReportsCommandProblems(t *testing.T) {
 	}
 	if code := bridgeCmd([]string{"--", "true"}); code != 2 {
 		t.Fatalf("bridgeCmd without --socket returned %d, want 2", code)
+	}
+}
+
+func TestVersionCmdPrintsSemver(t *testing.T) {
+	// Capture stdout so we can lock the exact "asb <version>" output format.
+	saved := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	code := cli([]string{"version"})
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = saved
+
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if code != 0 {
+		t.Fatalf("cli(version) returned %d, want 0", code)
+	}
+	if got := strings.TrimSpace(buf.String()); got != "asb 0.1.0" {
+		t.Fatalf("cli(version) printed %q, want %q", got, "asb 0.1.0")
 	}
 }
