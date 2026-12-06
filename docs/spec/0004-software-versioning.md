@@ -1,4 +1,4 @@
-# SPEC-0003: Software versioning scheme and bump procedure for asb
+# SPEC-0004: Software versioning scheme and bump procedure for asb
 
 - Status: Accepted
 - Date: 2026-12-06
