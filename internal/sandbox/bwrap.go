@@ -102,7 +102,9 @@ func BuildArgs(o Options) ([]string, error) {
 	command := append([]string(nil), o.Command...)
 	command[0] = commandPath
 	if mount, ok := extraCommandMount(commandPath, project, o.Layout); ok {
-		args = append(args, "--ro-bind", mount, mount)
+		for _, m := range mount {
+			args = append(args, "--ro-bind", m, m)
+		}
 	}
 
 	// `asb exec` reads the env file and removes it before the command runs.
@@ -211,24 +213,71 @@ func resolveCommand(name string) (string, error) {
 	return abs, nil
 }
 
-// extraCommandMount returns the path that must be remounted so that the
+// extraCommandMount returns the paths that must be remounted so that the
 // command exists inside the sandbox. HOME and /tmp are tmpfs, and the base
 // profile only mounts /usr, /etc, /bin, /sbin, /lib and /lib64.
-func extraCommandMount(commandPath, project string, layout Layout) (string, bool) {
-	if underDir(commandPath, project) || underDir(commandPath, layout.HostRoot) {
-		return "", false
-	}
-	for _, dir := range []string{"/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64"} {
-		if underDir(commandPath, dir) {
-			return "", false
+//
+// For ordinary commands only the command path itself is returned. Some
+// commands are thin shell wrappers (pnpm shims) whose own file is mounted but
+// which exec a different binary located elsewhere (see the trailing
+// "# cmd-shim-target=<path>" comment). In that case the directory holding the
+// real binary is returned as an additional mount.
+func extraCommandMount(commandPath, project string, layout Layout) ([]string, bool) {
+	mounts := []string{commandPath}
+	allowed := func(path string) bool {
+		if underDir(path, project) || underDir(path, layout.HostRoot) {
+			return false
 		}
+		for _, dir := range []string{"/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64"} {
+			if underDir(path, dir) {
+				return false
+			}
+		}
+		return true
+	}
+	if !allowed(commandPath) {
+		return nil, false
 	}
 	for _, dir := range []string{"/nix/store", "/opt", "/snap"} {
 		if underDir(commandPath, dir) {
-			return dir, true
+			return []string{dir}, true
 		}
 	}
-	return commandPath, true
+
+	// Detect pnpm shell shims: a file carrying a trailing
+	// "# cmd-shim-target=<absolute-path-to-real-binary>" comment. Mount the
+	// directory holding the real binary too, since the shim execs it.
+	if shimTarget := findCmdShimTarget(commandPath); shimTarget != "" {
+		targetDir := filepath.Dir(shimTarget)
+		if allowed(targetDir) {
+			mounts = append(mounts, targetDir)
+		}
+		for _, dir := range []string{"/nix/store", "/opt", "/snap"} {
+			if underDir(targetDir, dir) {
+				return []string{dir}, true
+			}
+		}
+	}
+	return mounts, true
+}
+
+// findCmdShimTarget reads the file at path and returns the absolute path
+// referenced by the trailing "# cmd-shim-target=..." comment, or "" if absent.
+func findCmdShimTarget(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	content := string(data)
+	idx := strings.Index(content, "# cmd-shim-target=")
+	if idx < 0 {
+		return ""
+	}
+	after := strings.TrimSpace(content[idx+len("# cmd-shim-target="):])
+	if after == "" {
+		return after
+	}
+	return after
 }
 
 func underDir(path, dir string) bool {
