@@ -51,6 +51,14 @@ removal branch is covered by `TestWriteEnvFileReportsStaleRemovalFailure`.
 
 The 9 surviving mutants are equivalent; each is recorded below.
 
+## Diff run, 2026-12-06
+
+`scripts/mutation.sh --diff origin/main` on `fix/pnpm-shim-target-mount`
+(pnpm shim target directory mount): 2 killed, 0 lived, 0 not covered;
+efficacy 100.00%, mutant coverage 100%.
+
+No surviving mutants; nothing to triage.
+
 ## Triaged equivalents
 
 | Location | Mutator | Reason | Reviewer | Date |
