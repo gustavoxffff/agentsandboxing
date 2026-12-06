@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -378,5 +379,143 @@ func TestResolvFileReportsTempDirFailure(t *testing.T) {
 	if f != nil {
 		f.Close()
 		t.Fatal("ResolvFile must not return a file when it fails")
+	}
+}
+
+func TestFindCmdShimTarget(t *testing.T) {
+	// A pnpm shell shim carries a trailing "# cmd-shim-target=..." comment
+	// that names the real binary it execs.
+	shim := filepath.Join(t.TempDir(), "bin", "opencode")
+	if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := "/home/gustavo/.local/share/pnpm/global/v11/abc/node_modules/@opencode/cli/./bin/opencode.exe"
+	content := fmt.Sprintf("#!/bin/sh\nexec %s \"$@\"\n# cmd-shim-target=%s\n", target, target)
+	if err := os.WriteFile(shim, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := findCmdShimTarget(shim)
+	if got != target {
+		t.Fatalf("findCmdShimTarget = %q, want %q", got, target)
+	}
+
+	// A plain script has no shim target.
+	plain := filepath.Join(t.TempDir(), "plain.sh")
+	if err := os.WriteFile(plain, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := findCmdShimTarget(plain); got != "" {
+		t.Fatalf("findCmdShimTarget(plain) = %q, want empty", got)
+	}
+
+	// A missing file yields no target.
+	if got := findCmdShimTarget(filepath.Join(t.TempDir(), "does-not-exist")); got != "" {
+		t.Fatalf("findCmdShimTarget(missing) = %q, want empty", got)
+	}
+}
+
+func TestExtraCommandMountPnpmShimMountsTargetDir(t *testing.T) {
+	layout := testLayout(t)
+	project := t.TempDir()
+
+	// A pnpm shim whose real binary lives outside the project and host state.
+	binDir := filepath.Join(t.TempDir(), "pnpm", "global", "v11", "abc", "node_modules", "@opencode", "cli", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	realBin := filepath.Join(binDir, "opencode.exe")
+	if err := os.WriteFile(realBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(t.TempDir(), "bin", "opencode")
+	if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := fmt.Sprintf("#!/bin/sh\nexec %s \"$@\"\n# cmd-shim-target=%s\n", realBin, realBin)
+	if err := os.WriteFile(shim, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got, ok := extraCommandMount(shim, project, layout)
+	if !ok {
+		t.Fatalf("extraCommandMount rejected the pnpm shim")
+	}
+	want := []string{shim, binDir}
+	if len(got) != len(want) {
+		t.Fatalf("extraCommandMount = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("extraCommandMount[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestExtraCommandMountPlainCommand(t *testing.T) {
+	layout := testLayout(t)
+	project := t.TempDir()
+
+	// A plain command under /tmp is not a shim: only itself is mounted.
+	cmd := filepath.Join(t.TempDir(), "cmd")
+	if err := os.WriteFile(cmd, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := extraCommandMount(cmd, project, layout)
+	if !ok {
+		t.Fatalf("extraCommandMount rejected a plain command")
+	}
+	if len(got) != 1 || got[0] != cmd {
+		t.Fatalf("extraCommandMount = %v, want [%s]", got, cmd)
+	}
+}
+
+func TestBuildArgsMountsPnpmShimTargetDir(t *testing.T) {
+	layout := testLayout(t)
+	project := t.TempDir()
+
+	binDir := filepath.Join(t.TempDir(), "pnpm", "global", "v11", "abc", "node_modules", "@opencode", "cli", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	realBin := filepath.Join(binDir, "opencode.exe")
+	if err := os.WriteFile(realBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(t.TempDir(), "bin", "opencode")
+	if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := fmt.Sprintf("#!/bin/sh\nexec %s \"$@\"\n# cmd-shim-target=%s\n", realBin, realBin)
+	if err := os.WriteFile(shim, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Put the shim on PATH so resolveCommand finds it.
+	t.Setenv("PATH", filepath.Dir(shim)+":"+os.Getenv("PATH"))
+
+	args, err := BuildArgs(Options{
+		ProjectDir: project,
+		Profile:    config.ProfileHost,
+		Layout:     layout,
+		Env: []string{
+			"HOME=" + layout.Home,
+			"TMPDIR=/tmp",
+			"XDG_CONFIG_HOME=" + layout.InsideConfigHome,
+		},
+		EnvFile:    layout.InsideEnvFile,
+		Command:    []string{"opencode"},
+		SelfPath:   "/usr/bin/asb",
+		ResolvDest: "/etc/resolv.conf",
+		GitMode:    config.GitModeOff,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, "\n")
+	if !strings.Contains(joined, shim) {
+		t.Fatalf("shim not bind-mounted:\n%s", joined)
+	}
+	if !strings.Contains(joined, binDir) {
+		t.Fatalf("shim target directory not bind-mounted:\n%s", joined)
 	}
 }

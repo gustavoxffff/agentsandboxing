@@ -60,6 +60,11 @@ The 9 surviving mutants are equivalent; each is recorded below.
 The change is a string constant (`0.1.0-dev` → `0.1.0`) in
 `cmd/asb/main.go`; Gremlins generates no mutatable logic for it, so the
 gate passes with no LIVED mutants to triage.
+`scripts/mutation.sh --diff origin/main` on `fix/pnpm-shim-target-mount`
+(pnpm shim target directory mount): 2 killed, 0 lived, 0 not covered;
+efficacy 100.00%, mutant coverage 100%.
+
+No surviving mutants; nothing to triage.
 
 ## Triaged equivalents
 
