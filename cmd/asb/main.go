@@ -22,7 +22,7 @@ import (
 	"github.com/gustavoxffff/agentsandboxing/internal/sandbox"
 )
 
-const version = "0.1.0-dev"
+const version = "0.1.0"
 
 // execProcess is swapped in tests; syscall.Exec replaces the process.
 var execProcess = syscall.Exec
