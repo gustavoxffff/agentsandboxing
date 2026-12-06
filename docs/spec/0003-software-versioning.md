@@ -32,9 +32,15 @@ bump.
 - [x] Wire `asb version` to print the scheme version. (implementation task)
 - [x] Document the bump procedure (major/minor/patch semantics and how to
       increment). (in Decision/Consequences)
-- [ ] Add a test asserting `asb version` output format. (implementation task)
-- [ ] Update docs/links referencing the version. (implementation task)
-- [ ] Run the mutation gate if Go logic changes. (implementation task)
+- [x] Add a test asserting `asb version` output format.
+      (`TestVersionCmdPrintsSemver` in `cmd/asb/main_test.go`)
+- [x] Update docs/links referencing the version.
+      (No doc references a hardcoded version string; `docs/asb.md:151`
+      lists the `asb version` command only. The spec documents the scheme
+      and bump procedure.)
+- [x] Run the mutation gate if Go logic changes.
+      (0 mutants; gate passes, no LIVED to triage; recorded in
+      docs/mutation-triage.md)
 
 ## NOT TODO
 
@@ -116,9 +122,10 @@ The spec can be accepted when all of these are true:
 - [x] A single source of truth for the `asb` version exists and follows semver.
 - [x] `asb version` prints the scheme version (not `0.1.0-dev`).
 - [x] The bump procedure is documented (major/minor/patch semantics).
-- [ ] A test locks the `asb version` output format. (implementation task)
-- [ ] `go test ./...`, `go vet ./...`, `gofmt -l`, `scripts/check-docs.sh` pass. (implementation task)
-- [ ] No blocking question remains; every `TODO` is done or moved to `Backlog`.
+- [x] A test locks the `asb version` output format.
+      (`TestVersionCmdPrintsSemver` in `cmd/asb/main_test.go`)
+- [x] `go test ./...`, `go vet ./...`, `gofmt -l`, `scripts/check-docs.sh` pass.
+- [x] No blocking question remains; every `TODO` is done or moved to `Backlog`.
 
 ## Gates
 
